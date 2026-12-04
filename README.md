@@ -130,6 +130,6 @@ Ethereal is free software under the **GNU Affero General Public License v3** (se
 Third-party components:
 - [JUCE](https://juce.com): AGPLv3
 - [RNNoise](https://gitlab.xiph.org/xiph/rnnoise) (Xiph.Org / Mozilla): BSD-3-Clause
-- [Shine](https://github.com/toots/shine): LGPL-2.0
+- [Shine](https://github.com/toots/shine): LGPL-2.0 (vendored 3.1.1; patched so `__attribute__((unused))` compiles on MSVC — see `third_party/shine/src/lib/types.h`)
 
 VST is a registered trademark of Steinberg Media Technologies GmbH.

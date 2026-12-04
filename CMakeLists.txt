@@ -28,6 +28,13 @@ else()
     FetchContent_MakeAvailable(JUCE)
 endif()
 
+# ---------------------------------------------------------------- compiler hygiene (our targets only)
+if (MSVC)
+    # Read every source file as UTF-8 regardless of the build machine's code page,
+    # and allow large object files (big DSP/UI translation units).
+    add_compile_options(/utf-8 /bigobj)
+endif()
+
 # ---------------------------------------------------------------- 3rd party (vendored)
 add_subdirectory(third_party)
 
@@ -60,6 +67,7 @@ if (ETHEREAL_BUILD_APP)
     juce_add_gui_app(Ethereal
         PRODUCT_NAME "Ethereal"
         COMPANY_NAME "Ethereal Audio"
+        BUNDLE_ID "com.etherealaudio.ethereal"
         VERSION ${PROJECT_VERSION}
         ICON_BIG   ${CMAKE_CURRENT_SOURCE_DIR}/branding/ethereal_icon_1024.png
         ICON_SMALL ${CMAKE_CURRENT_SOURCE_DIR}/branding/ethereal_icon_1024.png

@@ -44,7 +44,11 @@ MainComponent::MainComponent (juce::ApplicationCommandManager& cm) : commandMana
 {
     juce::PropertiesFile::Options opts;
     opts.applicationName = "Ethereal";
-    opts.folderName = "Ethereal";
+   #if JUCE_LINUX
+    opts.folderName = ".config/Ethereal";   // JUCE puts Linux settings in ~/<folderName>
+   #else
+    opts.folderName = "Ethereal";           // %APPDATA%\Ethereal on Windows
+   #endif
     opts.filenameSuffix = ".settings";
     opts.osxLibrarySubFolder = "Application Support";
     appProperties = std::make_unique<juce::ApplicationProperties>();

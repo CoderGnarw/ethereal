@@ -9,6 +9,13 @@
 
 #define GRANULE_SIZE  576
 
+/* Ethereal patch: __attribute__ is a GCC/Clang extension that MSVC rejects. */
+#if defined(__GNUC__) || defined(__clang__)
+#define SHINE_UNUSED __attribute__((unused))
+#else
+#define SHINE_UNUSED
+#endif
+
 #include "bitstream.h"
 
 /* Include arch-specific instructions,

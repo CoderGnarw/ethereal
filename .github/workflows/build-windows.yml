@@ -17,7 +17,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Cache JUCE download
         uses: actions/cache@v4
@@ -29,7 +29,27 @@ jobs:
         run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DETHEREAL_BUILD_APP=ON -DETHEREAL_BUILD_PLUGINS=ON
 
       - name: Build app + VST3 plug-ins
-        run: cmake --build build --config Release --target Ethereal EtherealAllPlugins --parallel
+        shell: pwsh
+        run: |
+          cmake --build build --config Release --target Ethereal EtherealAllPlugins --parallel -- /nologo /v:minimal 2>&1 | Tee-Object -FilePath build-log.txt
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            # Surface the first compiler/linker errors as annotations so they are visible without opening the raw log
+            $seen = New-Object 'System.Collections.Generic.HashSet[string]'
+            Select-String -Path build-log.txt -Pattern '(: (fatal )?error [A-Z]+\d+|error MSB\d+|CMake Error)' |
+              ForEach-Object { $_.Line.Trim() } |
+              Where-Object { $seen.Add($_) } |
+              Select-Object -First 10 |
+              ForEach-Object { Write-Output ("::error::" + ($_ -replace '%','%25')) }
+            exit $code
+          }
+
+      - name: Upload build log (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build-log.txt
 
       - name: Collect VST3 bundles
         shell: pwsh
