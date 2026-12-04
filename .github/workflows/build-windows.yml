@@ -1,0 +1,83 @@
+name: Build Windows installer
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Cache JUCE download
+        uses: actions/cache@v4
+        with:
+          path: build/_deps
+          key: juce-8.0.9-${{ runner.os }}
+
+      - name: Configure
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DETHEREAL_BUILD_APP=ON -DETHEREAL_BUILD_PLUGINS=ON
+
+      - name: Build app + VST3 plug-ins
+        run: cmake --build build --config Release --target Ethereal EtherealAllPlugins --parallel
+
+      - name: Collect VST3 bundles
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build/plugins | Out-Null
+          Get-ChildItem build -Directory -Filter "EtherealFX_*_artefacts" | ForEach-Object {
+            $vst = Join-Path $_.FullName "Release/VST3"
+            if (Test-Path $vst) {
+              Get-ChildItem $vst -Directory -Filter "*.vst3" | ForEach-Object {
+                Copy-Item $_.FullName -Destination build/plugins -Recurse -Force
+              }
+            }
+          }
+          Get-ChildItem build/plugins
+
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+
+      - name: Determine version
+        id: ver
+        shell: pwsh
+        run: |
+          $v = "1.0.0"
+          if ("${{ github.ref }}" -like "refs/tags/v*") { $v = "${{ github.ref_name }}".TrimStart("v") }
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DAppVersion=${{ steps.ver.outputs.version }}" "/DBuildDir=..\build" installer\Ethereal.iss
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ethereal-Setup-${{ steps.ver.outputs.version }}
+          path: dist/*.exe
+
+      - name: Upload portable build
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ethereal-portable-${{ steps.ver.outputs.version }}
+          path: |
+            build/Ethereal_artefacts/Release/Ethereal.exe
+            build/plugins/
+
+      - name: Publish GitHub release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.exe
+          generate_release_notes: true
