@@ -42,17 +42,8 @@ private:
 //==============================================================================
 MainComponent::MainComponent (juce::ApplicationCommandManager& cm) : commandManager (cm)
 {
-    juce::PropertiesFile::Options opts;
-    opts.applicationName = "Ethereal";
-   #if JUCE_LINUX
-    opts.folderName = ".config/Ethereal";   // JUCE puts Linux settings in ~/<folderName>
-   #else
-    opts.folderName = "Ethereal";           // %APPDATA%\Ethereal on Windows
-   #endif
-    opts.filenameSuffix = ".settings";
-    opts.osxLibrarySubFolder = "Application Support";
     appProperties = std::make_unique<juce::ApplicationProperties>();
-    appProperties->setStorageParameters (opts);
+    appProperties->setStorageParameters (getSettingsOptions());
     auto& settings = *appProperties->getUserSettings();
 
     pluginHost = std::make_unique<PluginHost> (settings);
@@ -137,11 +128,26 @@ MainComponent::MainComponent (juce::ApplicationCommandManager& cm) : commandMana
     newProject (false);
     setSize (1440, 900);
     startTimer (500);
+}
 
-    juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<MainComponent> (this)]
-    {
-        if (sp != nullptr) sp->checkForRecovery();
-    });
+juce::PropertiesFile::Options MainComponent::getSettingsOptions()
+{
+    juce::PropertiesFile::Options opts;
+    opts.applicationName = "Ethereal";
+   #if JUCE_LINUX
+    opts.folderName = ".config/Ethereal";   // JUCE puts Linux settings in ~/<folderName>
+   #else
+    opts.folderName = "Ethereal";           // %APPDATA%\Ethereal on Windows
+   #endif
+    opts.filenameSuffix = ".settings";
+    opts.osxLibrarySubFolder = "Application Support";
+    return opts;
+}
+
+void MainComponent::startupFinished()
+{
+    grabKeyboardFocus();
+    checkForRecovery();
 }
 
 MainComponent::~MainComponent()
@@ -308,7 +314,8 @@ void MainComponent::getAllCommands (juce::Array<juce::CommandID>& c)
                   cmdUndo, cmdRedo, cmdSplit, cmdDelete, cmdDuplicate, cmdNormalize, cmdAiClean, cmdSpectral, cmdLearnNoise,
                   cmdPlay, cmdRecord, cmdStop, cmdHome, cmdLoop, cmdMetronome, cmdMonitor, cmdSnap,
                   cmdAddTrack, cmdDeleteTrack, cmdMasterFx, cmdZoomIn, cmdZoomOut, cmdZoomFit,
-                  cmdAudioSettings, cmdPluginManager, cmdAbout, cmdOpenPresetsFolder });
+                  cmdAudioSettings, cmdPluginManager, cmdAbout, cmdOpenPresetsFolder,
+                  cmdShowSplash, cmdStartupSound });
 }
 
 void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommandInfo& info)
@@ -368,6 +375,11 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
         case cmdAudioSettings:    info.setInfo ("Audio Settings...", "", "Settings", 0); info.addDefaultKeypress (',', cmd); break;
         case cmdPluginManager:    info.setInfo ("Manage VST3 Plug-ins...", "", "Settings", 0); break;
         case cmdOpenPresetsFolder:info.setInfo ("Open Presets Folder", "", "Settings", 0); break;
+        case cmdShowSplash:       info.setInfo ("Show Splash Screen on Startup", "", "Settings", 0);
+                                  info.setTicked (appProperties->getUserSettings()->getBoolValue ("showSplash", true)); break;
+        case cmdStartupSound:     info.setInfo ("Play Startup Sound", "", "Settings", 0);
+                                  info.setTicked (appProperties->getUserSettings()->getBoolValue ("startupSound", true));
+                                  info.setActive (appProperties->getUserSettings()->getBoolValue ("showSplash", true)); break;
         case cmdAbout:            info.setInfo ("About Ethereal", "", "Help", 0); break;
         default: break;
     }
@@ -415,6 +427,15 @@ bool MainComponent::perform (const InvocationInfo& info)
         case cmdAudioSettings: showAudioSettings(); break;
         case cmdPluginManager: pluginHost->showPluginManager(); break;
         case cmdOpenPresetsFolder: EffectPresets::getRootFolder().createDirectory(); EffectPresets::getRootFolder().startAsProcess(); break;
+        case cmdShowSplash:
+        case cmdStartupSound:
+        {
+            auto* settings = appProperties->getUserSettings();
+            const char* key = info.commandID == cmdShowSplash ? "showSplash" : "startupSound";
+            settings->setValue (key, ! settings->getBoolValue (key, true));
+            settings->saveIfNeeded();
+            break;
+        }
         case cmdAbout:     dialogs::show ("About Ethereal", std::make_unique<AboutPanel>(), this); break;
         default: return false;
     }
@@ -493,6 +514,9 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
             m.addCommandItem (cm, cmdAudioSettings);
             m.addCommandItem (cm, cmdPluginManager);
             m.addCommandItem (cm, cmdOpenPresetsFolder);
+            m.addSeparator();
+            m.addCommandItem (cm, cmdShowSplash);
+            m.addCommandItem (cm, cmdStartupSound);
             break;
         case 7:
             m.addItem (7001, "Keyboard Shortcuts");

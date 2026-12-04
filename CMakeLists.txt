@@ -64,6 +64,13 @@ juce_add_binary_data(EtherealAssets
 
 # ---------------------------------------------------------------- app
 if (ETHEREAL_BUILD_APP)
+    # App-only assets (kept out of EtherealAssets so the VST3s don't carry them)
+    juce_add_binary_data(EtherealAppAssets
+        HEADER_NAME EtherealAppAssets.h
+        NAMESPACE EtherealAppAssets
+        SOURCES
+            branding/ethereal_startup.wav)
+
     juce_add_gui_app(Ethereal
         PRODUCT_NAME "Ethereal"
         COMPANY_NAME "Ethereal Audio"
@@ -80,6 +87,8 @@ if (ETHEREAL_BUILD_APP)
         ${ETHEREAL_UI_COMMON_SOURCES}
         Source/DSP/NoiseReduction.cpp
         Source/App/Main.cpp
+        Source/App/StartupSound.cpp
+        Source/App/UI/SplashScreen.cpp
         Source/App/Project.cpp
         Source/App/EffectChain.cpp
         Source/App/AudioEngine.cpp
@@ -122,6 +131,7 @@ if (ETHEREAL_BUILD_APP)
     target_link_libraries(Ethereal
         PRIVATE
             EtherealAssets
+            EtherealAppAssets
             ethereal_rnnoise
             ethereal_shine
             juce::juce_audio_utils

@@ -1,5 +1,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "UI/MainComponent.h"
+#include "UI/SplashScreen.h"
+#include "StartupSound.h"
 #include "Common/EtherealLookAndFeel.h"
 #include "EtherealAssets.h"
 
@@ -9,13 +11,14 @@ namespace ethereal
 class MainWindow : public juce::DocumentWindow
 {
 public:
-    MainWindow (juce::ApplicationCommandManager& cm)
+    MainWindow (juce::ApplicationCommandManager& cm, bool showNow)
         : DocumentWindow ("Ethereal", colours::bg0, DocumentWindow::allButtons)
     {
         setUsingNativeTitleBar (false);
         setTitleBarHeight (30);
         auto icon = juce::ImageCache::getFromMemory (EtherealAssets::ethereal_icon_1024_png, EtherealAssets::ethereal_icon_1024_pngSize);
         if (icon.isValid()) setIcon (icon);
+        iconImage = icon;
 
         content = new MainComponent (cm);
         setContentOwned (content, true);
@@ -25,8 +28,23 @@ public:
 
         auto area = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()->userArea;
         centreWithSize (juce::jmin (1600, area.getWidth() - 60), juce::jmin (980, area.getHeight() - 60));
+        smallScreen = area.getWidth() < 1500;
+        if (showNow)
+            reveal();
+        else
+            removeFromDesktop();   // no OS window yet: some platforms map a desktop window even while "hidden"
+    }
+
+    void reveal()
+    {
+        if (! isOnDesktop())
+        {
+            addToDesktop();
+            if (iconImage.isValid()) setIcon (iconImage);
+        }
         setVisible (true);
-        if (area.getWidth() < 1500) setFullScreen (true);
+        if (smallScreen) setFullScreen (true);
+        toFront (true);
     }
 
     ~MainWindow() override { setMenuBar (nullptr); }
@@ -37,6 +55,8 @@ public:
     }
 
     MainComponent* content = nullptr;
+    bool smallScreen = false;
+    juce::Image iconImage;
 };
 
 //==============================================================================
@@ -50,13 +70,62 @@ public:
     void initialise (const juce::String& commandLine) override
     {
         juce::LookAndFeel::setDefaultLookAndFeel (&lnf);
-        window = std::make_unique<MainWindow> (commandManager);
-        if (commandLine.trim().isNotEmpty())
-            window->content->openFileFromCommandLine (commandLine);
+        pendingCommandLine = commandLine;
+
+        bool showSplash = true, playSound = true;
+        {
+            juce::PropertiesFile prefs (MainComponent::getSettingsOptions());
+            showSplash = prefs.getBoolValue ("showSplash", true);
+            playSound  = prefs.getBoolValue ("startupSound", true);
+            // The startup sound uses the shared system mixer, which would block a
+            // WASAPI exclusive-mode device from opening -> stay silent in that case.
+            if (auto xml = prefs.getXmlValue ("audioDevice"))
+                if (xml->getStringAttribute ("deviceType").containsIgnoreCase ("exclusive"))
+                    playSound = false;
+        }
+        if (pendingCommandLine.contains ("--no-splash"))
+        {
+            showSplash = false;
+            pendingCommandLine = pendingCommandLine.replace ("--no-splash", "").trim();
+        }
+
+        if (! showSplash)
+        {
+            createMainWindow (true);
+            finishStartup();
+            return;
+        }
+
+        splash = std::make_unique<SplashScreen>();
+        if (playSound) startup_sound::play();
+
+        splash->onLoad = [this]
+        {
+            createMainWindow (false);      // built hidden behind the splash
+            splash->loaded();
+        };
+        splash->onReveal = [this]
+        {
+            if (window != nullptr) window->reveal();
+        };
+        splash->onFinished = [this]
+        {
+            juce::MessageManager::callAsync ([this]
+            {
+                splash.reset();
+                if (window != nullptr)
+                {
+                    window->toFront (true);
+                    finishStartup();
+                }
+            });
+        };
     }
 
     void shutdown() override
     {
+        startup_sound::stop();
+        splash.reset();
         if (window != nullptr)
         {
             window->content->shutdownCleanly();
@@ -78,17 +147,37 @@ public:
 
     void anotherInstanceStarted (const juce::String& commandLine) override
     {
-        if (window != nullptr)
+        if (window == nullptr || splash != nullptr)
         {
-            window->toFront (true);
-            window->content->openFileFromCommandLine (commandLine);
+            // still starting up: open it once the main window is ready
+            pendingCommandLine = commandLine;
+            return;
         }
+        window->toFront (true);
+        window->content->openFileFromCommandLine (commandLine);
     }
 
 private:
+    void createMainWindow (bool show)
+    {
+        window = std::make_unique<MainWindow> (commandManager, show);
+    }
+
+    void finishStartup()
+    {
+        if (pendingCommandLine.trim().isNotEmpty())
+            window->content->openFileFromCommandLine (pendingCommandLine);
+        pendingCommandLine = {};
+
+        // crash recovery etc. only once the user can actually see the main window
+        juce::MessageManager::callAsync ([this] { if (window != nullptr) window->content->startupFinished(); });
+    }
+
     EtherealLookAndFeel lnf;
     juce::ApplicationCommandManager commandManager;
     std::unique_ptr<MainWindow> window;
+    std::unique_ptr<SplashScreen> splash;
+    juce::String pendingCommandLine;
     bool quitting = false;
 };
 

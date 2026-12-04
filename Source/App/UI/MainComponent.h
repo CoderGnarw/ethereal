@@ -28,6 +28,10 @@ public:
     /** Asks to save if needed; calls back with true when it is OK to quit. */
     void requestQuit (std::function<void (bool)> done);
     void openFileFromCommandLine (const juce::String& commandLine);
+    /** Call once the window is visible (after the splash): runs crash-recovery checks etc. */
+    void startupFinished();
+    /** Where the user settings live (shared with the startup code in Main.cpp). */
+    static juce::PropertiesFile::Options getSettingsOptions();
     void shutdownCleanly();
 
     // ApplicationCommandTarget
@@ -49,7 +53,8 @@ public:
         cmdPlay, cmdRecord, cmdStop, cmdHome, cmdLoop, cmdMetronome, cmdMonitor, cmdSnap,
         cmdAddTrack, cmdDeleteTrack, cmdMasterFx,
         cmdZoomIn, cmdZoomOut, cmdZoomFit,
-        cmdAudioSettings, cmdPluginManager, cmdAbout, cmdOpenPresetsFolder
+        cmdAudioSettings, cmdPluginManager, cmdAbout, cmdOpenPresetsFolder,
+        cmdShowSplash, cmdStartupSound
     };
 
 private:
